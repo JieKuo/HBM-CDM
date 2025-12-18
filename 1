@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HBM vs CDM: 速度的競賽</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&family=Roboto+Mono:wght@500&display=swap');
+        body { font-family: 'Noto Sans TC', sans-serif; }
+        .mono { font-family: 'Roboto Mono', monospace; }
+        
+        .breakdown-flash {
+            animation: flash 0.2s infinite;
+        }
+
+        @keyframes flash {
+            0%, 100% { opacity: 0; }
+            50% { opacity: 1; filter: drop-shadow(0 0 10px red); }
+        }
+
+        /* Thermal Heating Effect */
+        .thermal-heat {
+            animation: heatUp 2s forwards;
+        }
+
+        @keyframes heatUp {
+            0% { filter: drop-shadow(0 0 0px transparent); stroke: #22c55e; }
+            50% { filter: drop-shadow(0 0 5px orange); stroke: #f97316; }
+            100% { filter: drop-shadow(0 0 8px red); stroke: #ef4444; }
+        }
+    </style>
+</head>
+<body class="bg-slate-100 min-h-screen flex items-center justify-center p-4">
+
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-6xl overflow-hidden flex flex-col lg:flex-row">
+        
+        <!-- Controls & Schematic Panel -->
+        <div class="p-6 lg:w-1/3 bg-slate-50 border-r border-slate-200 flex flex-col gap-6">
+            
+            <div>
+                <h1 class="text-2xl font-bold text-slate-800 mb-1">ESD 模型比較</h1>
+                <p class="text-sm text-slate-500">核心差異：串聯電阻與放電速度</p>
+            </div>
+
+            <!-- Model Selection Cards -->
+            <div class="space-y-4">
+                <!-- HBM Card -->
+                <div id="card-hbm" onclick="selectModel('HBM')" class="cursor-pointer p-5 rounded-xl border-2 transition-all hover:shadow-md border-blue-500 bg-blue-50 relative overflow-hidden group">
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="font-bold text-blue-700">HBM (人體模型)</span>
+                        <span class="text-xs font-mono bg-blue-200 text-blue-800 px-2 py-1 rounded">R = 1.5 kΩ</span>
+                    </div>
+                    <p class="text-xs text-slate-600 mb-3">有人體電阻限流，脈衝上升慢。</p>
+                    <div class="text-xs font-bold text-slate-600 flex items-center gap-2 bg-white/50 p-2 rounded">
+                        <span class="w-2 h-2 rounded-full bg-orange-500 animate-pulse"></span>
+                        主要失效：熱燒毀 (Thermal)
+                    </div>
+                    <p class="text-[10px] text-slate-500 mt-1 pl-4">能量被保護電路吸收，轉化為熱。</p>
+                </div>
+
+                <!-- CDM Card -->
+                <div id="card-cdm" onclick="selectModel('CDM')" class="cursor-pointer p-5 rounded-xl border-2 border-slate-200 hover:border-red-400 hover:bg-red-50 transition-all hover:shadow-md relative overflow-hidden group">
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="font-bold text-slate-700 group-hover:text-red-700">CDM (元件充電)</span>
+                        <span class="text-xs font-mono bg-slate-200 group-hover:bg-red-200 text-slate-700 group-hover:text-red-800 px-2 py-1 rounded">R ≈ 0 Ω</span>
+                    </div>
+                    <p class="text-xs text-slate-600 mb-3">金屬接觸，瞬間大電流放電。</p>
+                    <div class="text-xs font-bold text-slate-600 flex items-center gap-2 bg-white/50 p-2 rounded">
+                        <span class="w-2 h-2 rounded-full bg-red-600"></span>
+                        主要失效：氧化層擊穿 (Oxide)
+                    </div>
+                    <p class="text-[10px] text-slate-500 mt-1 pl-4">速度太快，保護電路來不及啟動。</p>
+                </div>
+            </div>
+
+            <!-- Simulation Stats -->
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm mt-auto">
+                <h3 class="text-xs font-bold text-slate-400 uppercase mb-3">關鍵參數 (The Speed Race)</h3>
+                
+                <div class="space-y-4">
+                    <div>
+                        <div class="flex justify-between text-sm mb-1">
+                            <span class="text-slate-600">脈衝上升時間 (Rise Time)</span>
+                            <span id="val-rise" class="font-mono font-bold text-blue-600">10 ns</span>
+                        </div>
+                        <div class="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                            <div id="bar-rise" class="bg-blue-500 h-full w-full transition-all duration-300"></div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between text-sm mb-1">
+                            <span class="text-slate-600">保護啟動時間 (Turn-on)</span>
+                            <span class="font-mono font-bold text-green-600">1 ns (Fixed)</span>
+                        </div>
+                        <div class="relative w-full bg-slate-200 h-1.5 rounded-full">
+                            <!-- Fixed marker for protection speed -->
+                            <div class="absolute left-[10%] top-0 bottom-0 w-1 bg-green-500 z-10"></div> 
+                        </div>
+                        <div class="text-[10px] text-slate-400 mt-1">保護電路需要時間建立通道</div>
+                    </div>
+                </div>
+            </div>
+            
+            <button id="run-btn" onclick="runSimulation()" class="w-full py-3 bg-slate-800 hover:bg-slate-700 text-white font-bold rounded-xl shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-2 group disabled:opacity-50 disabled:cursor-not-allowed">
+                <svg id="icon-play" xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 group-hover:scale-110 transition-transform" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" /></svg>
+                <span id="btn-text">執行放電模擬 (Run Test)</span>
+            </button>
+
+        </div>
+
+        <!-- Visualization Panel -->
+        <div class="p-6 lg:w-2/3 bg-slate-900 relative flex flex-col">
+            
+            <!-- Circuit Diagram (Dynamic) -->
+            <div class="h-48 mb-4 bg-slate-800 rounded-xl border border-slate-700 relative overflow-hidden p-4 flex items-center justify-center">
+                
+                <!-- SVG Circuit -->
+                <svg width="600" height="160" viewBox="0 0 600 160" class="w-full h-full">
+                    
+                    <!-- Source -->
+                    <g transform="translate(50, 80)">
+                        <circle cx="0" cy="0" r="15" fill="none" stroke="#94a3b8" stroke-width="2"/>
+                        <text x="-5" y="5" fill="#94a3b8" font-size="12" font-weight="bold">V</text>
+                        <line x1="0" y1="-15" x2="0" y2="-40" stroke="#94a3b8" stroke-width="2"/> <!-- Top wire -->
+                        <line x1="0" y1="15" x2="0" y2="40" stroke="#94a3b8" stroke-width="2"/> <!-- Bottom wire -->
+                    </g>
+
+                    <!-- Resistor (Dynamic) -->
+                    <g id="circuit-resistor" transform="translate(150, 40)">
+                        <path d="M0 0 L10 0 L15 -10 L25 10 L35 -10 L45 10 L50 0 L100 0" stroke="#3b82f6" stroke-width="2" fill="none"/>
+                        <text x="25" y="-20" text-anchor="middle" fill="#3b82f6" font-size="12" id="text-resistor">1.5 kΩ</text>
+                    </g>
+                    
+                    <!-- Direct Line (CDM) Hidden by default -->
+                    <line id="circuit-wire" x1="150" y1="40" x2="250" y2="40" stroke="#ef4444" stroke-width="4" stroke-opacity="0" />
+
+                    <!-- Protection Diode/Clamp -->
+                    <g id="protection-group" transform="translate(350, 40)">
+                        <!-- The Diode Lines -->
+                        <g id="diode-visual">
+                            <line x1="0" y1="0" x2="0" y2="40" stroke="currentColor" stroke-width="2" />
+                            <path d="M-10 40 L10 40 L0 60 Z" fill="none" stroke="currentColor" stroke-width="2"/> 
+                            <line x1="-10" y1="60" x2="10" y2="60" stroke="currentColor" stroke-width="2"/>
+                            <line x1="0" y1="60" x2="0" y2="80" stroke="currentColor" stroke-width="2"/>
+                        </g>
+                        
+                        <!-- Clamp Switch (Visualizing Turn-on) -->
+                        <line id="clamp-switch" x1="-5" y1="20" x2="5" y2="15" stroke="#22c55e" stroke-width="2" class="transition-all duration-100"/>
+                        
+                        <text x="25" y="50" fill="#22c55e" font-size="10">Protection</text>
+                        <text x="25" y="65" fill="#94a3b8" font-size="10">(t_on ≈ 1ns)</text>
+                    </g>
+
+                    <!-- Victim (Gate Oxide) -->
+                    <g transform="translate(500, 40)">
+                        <!-- Capacitor structure for Gate -->
+                        <line x1="0" y1="0" x2="0" y2="30" stroke="#94a3b8" stroke-width="2"/>
+                        <line x1="-15" y1="30" x2="15" y2="30" stroke="#94a3b8" stroke-width="2"/> <!-- Top plate -->
+                        <line x1="-15" y1="40" x2="15" y2="40" stroke="#94a3b8" stroke-width="2"/> <!-- Bottom plate -->
+                        <line x1="0" y1="40" x2="0" y2="80" stroke="#94a3b8" stroke-width="2"/>
+                        
+                        <!-- Oxide layer -->
+                        <rect id="gate-oxide" x="-15" y="30" width="30" height="10" fill="rgba(255,255,255,0.1)" />
+                        
+                        <!-- Boom Effect -->
+                        <path id="boom-effect" d="M-20 20 L-10 35 L-25 45 L0 35 L10 50 L15 30 L25 40 L5 25 Z" fill="#ef4444" opacity="0" />
+                        
+                        <text x="0" y="15" text-anchor="middle" fill="#cbd5e1" font-size="12">Gate Oxide</text>
+                    </g>
+
+                    <!-- Wires connecting -->
+                    <line x1="50" y1="40" x2="150" y2="40" stroke="#94a3b8" stroke-width="2"/>
+                    <line x1="250" y1="40" x2="500" y2="40" stroke="#94a3b8" stroke-width="2"/>
+                    <line x1="50" y1="120" x2="500" y2="120" stroke="#94a3b8" stroke-width="2"/>
+                </svg>
+
+                <!-- Status Overlay -->
+                <div id="status-overlay" class="absolute top-4 right-4 bg-slate-900/80 px-3 py-1 rounded text-xs font-mono text-slate-300 hidden">
+                    Status: <span id="status-text">Safe</span>
+                </div>
+            </div>
+
+            <!-- Waveform Chart -->
+            <div class="flex-1 bg-slate-800 rounded-xl border border-slate-700 p-2 relative">
+                <div class="absolute top-2 left-4 z-10">
+                    <h2 class="text-xs font-bold text-slate-400 uppercase">暫態響應 (Voltage vs Time)</h2>
+                </div>
+                <div class="h-full w-full">
+                    <canvas id="raceChart"></canvas>
+                </div>
+                <!-- Removed CSS Annotations to use Canvas drawing instead for precision -->
+            </div>
+            
+        </div>
+    </div>
+
+    <script>
+        // Config
+        let currentModel = 'HBM'; // HBM, CDM
+        const PROTECTION_DELAY = 1.0; // ns (Turn-on time)
+        const CRITICAL_VOLTAGE = 15; // V
+        let isAnimating = false;
+        
+        // Canvas Annotation State
+        let showClampLabel = false;
+        let showDamageLabel = false;
+        let breakdownCoord = {x: 0, y: 0};
+        
+        // Physics params
+        const PARAMS = {
+            'HBM': { 
+                riseTime: 10, 
+                peakV: 2000, 
+                resistance: 1500,
+                color: '#3b82f6',
+                label: 'HBM Pulse (Thermal)'
+            },
+            'CDM': { 
+                riseTime: 0.2, 
+                peakV: 1000, 
+                resistance: 10,
+                color: '#ef4444',
+                label: 'CDM Pulse (Fast)'
+            }
+        };
+
+        // DOM Elements
+        const cardHbm = document.getElementById('card-hbm');
+        const cardCdm = document.getElementById('card-cdm');
+        const textResistor = document.getElementById('text-resistor');
+        const circuitResistor = document.getElementById('circuit-resistor');
+        const circuitWire = document.getElementById('circuit-wire');
+        const valRise = document.getElementById('val-rise');
+        const barRise = document.getElementById('bar-rise');
+        const clampSwitch = document.getElementById('clamp-switch');
+        const boomEffect = document.getElementById('boom-effect');
+        const statusText = document.getElementById('status-text');
+        const statusOverlay = document.getElementById('status-overlay');
+        const runBtn = document.getElementById('run-btn');
+        const btnText = document.getElementById('btn-text');
+        
+        const diodeVisual = document.getElementById('diode-visual');
+
+        // Chart
+        const ctx = document.getElementById('raceChart').getContext('2d');
+        const raceChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [
+                    {
+                        label: 'IC Internal Voltage',
+                        data: [],
+                        borderColor: '#94a3b8',
+                        borderWidth: 2,
+                        tension: 0.4,
+                        pointRadius: 0
+                    },
+                    {
+                        label: 'Clamp Threshold',
+                        data: [],
+                        borderColor: '#22c55e',
+                        borderWidth: 2,
+                        borderDash: [5, 5],
+                        pointRadius: 0,
+                        hidden: true
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: false,
+                scales: {
+                    x: {
+                        type: 'linear',
+                        title: { display: true, text: 'Time (ns)', color: '#64748b' },
+                        grid: { color: '#334155' },
+                        ticks: { color: '#94a3b8' },
+                        max: 5
+                    },
+                    y: {
+                        title: { display: true, text: 'Voltage on Gate', color: '#64748b' },
+                        grid: { color: '#334155' },
+                        ticks: { color: '#94a3b8' },
+                        suggestedMax: 20
+                    }
+                },
+                plugins: {
+                    legend: { labels: { color: '#cbd5e1' } }
+                }
+            },
+            plugins: [{
+                id: 'customAnnotations',
+                afterDraw: (chart) => {
+                    const ctx = chart.ctx;
+                    ctx.save();
+                    
+                    // Draw Clamp Annotation
+                    if (showClampLabel) {
+                        const x = chart.scales.x.getPixelForValue(PROTECTION_DELAY);
+                        const y = chart.scales.y.getPixelForValue(5);
+                        
+                        // Draw Point
+                        ctx.beginPath();
+                        ctx.arc(x, y, 4, 0, 2 * Math.PI);
+                        ctx.fillStyle = '#22c55e';
+                        ctx.fill();
+                        
+                        // Draw Text
+                        ctx.fillStyle = '#4ade80'; // brighter green text
+                        ctx.font = 'bold 12px "Roboto Mono"';
+                        ctx.textAlign = 'left';
+                        ctx.textBaseline = 'top'; 
+                        ctx.fillText('▲ 保護啟動 (Clamping)', x - 10, y + 8);
+                    }
+
+                    // Draw Damage Annotation
+                    if (showDamageLabel && breakdownCoord.x > 0) {
+                        const x = chart.scales.x.getPixelForValue(breakdownCoord.x);
+                        const y = chart.scales.y.getPixelForValue(breakdownCoord.y);
+
+                        ctx.fillStyle = '#ef4444'; 
+                        ctx.font = 'bold 12px "Roboto Mono"';
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = 'bottom'; 
+                        
+                        // Background for readability
+                        const text = '⚠️ 電壓過衝 (擊穿)';
+                        const width = ctx.measureText(text).width;
+                        ctx.fillStyle = 'rgba(15, 23, 42, 0.9)'; // Dark slate bg
+                        ctx.fillRect(x - width/2 - 4, y - 24, width + 8, 20);
+                        ctx.strokeStyle = '#ef4444';
+                        ctx.strokeRect(x - width/2 - 4, y - 24, width + 8, 20);
+
+                        ctx.fillStyle = '#ef4444';
+                        ctx.fillText(text, x, y - 8);
+                    }
+                    
+                    ctx.restore();
+                }
+            }]
+        });
+
+        function selectModel(model) {
+            if(isAnimating) return; // Block while running
+            currentModel = model;
+            
+            // Reset Visuals
+            cardHbm.className = "cursor-pointer p-5 rounded-xl border-2 transition-all hover:shadow-md border-slate-200 bg-white relative overflow-hidden group";
+            cardCdm.className = "cursor-pointer p-5 rounded-xl border-2 transition-all hover:shadow-md border-slate-200 bg-white relative overflow-hidden group";
+
+            boomEffect.style.opacity = 0;
+            boomEffect.classList.remove('breakdown-flash');
+            statusOverlay.classList.add('hidden');
+            diodeVisual.classList.remove('thermal-heat');
+            diodeVisual.style.stroke = "#22c55e"; 
+            
+            // Reset Canvas Annotations
+            showClampLabel = false;
+            showDamageLabel = false;
+            
+            // Reset Switch
+            clampSwitch.setAttribute('x2', 5);
+            clampSwitch.setAttribute('y2', 15);
+
+            raceChart.data.datasets[0].data = [];
+            raceChart.data.datasets[1].data = [];
+            raceChart.update();
+
+            if (model === 'HBM') {
+                cardHbm.className = "cursor-pointer p-5 rounded-xl border-2 transition-all shadow-md border-blue-500 bg-blue-50 relative overflow-hidden group";
+                // Update Schematic
+                textResistor.textContent = "1.5 kΩ";
+                circuitResistor.style.opacity = 1;
+                circuitWire.setAttribute('stroke-opacity', 0);
+                
+                // Update Stats
+                valRise.textContent = "10 ns (Slow)";
+                valRise.className = "font-mono font-bold text-blue-600";
+                barRise.className = "bg-blue-500 h-full w-full"; 
+                barRise.style.width = "100%";
+                
+            } else if (model === 'CDM') {
+                cardCdm.className = "cursor-pointer p-5 rounded-xl border-2 transition-all shadow-md border-red-500 bg-red-50 relative overflow-hidden group";
+                // Update Schematic
+                textResistor.textContent = "≈ 0 Ω";
+                circuitResistor.style.opacity = 0.2;
+                circuitWire.setAttribute('stroke-opacity', 1);
+
+                // Update Stats
+                valRise.textContent = "< 0.4 ns (Fast)";
+                valRise.className = "font-mono font-bold text-red-600";
+                barRise.className = "bg-red-500 h-full";
+                barRise.style.width = "5%"; // Short bar = fast time
+            }
+        }
+
+        function runSimulation() {
+            if(isAnimating) return;
+            isAnimating = true;
+            runBtn.disabled = true;
+            btnText.textContent = "模擬中 (Simulating)...";
+
+            const p = PARAMS[currentModel];
+            
+            // Reset effects
+            boomEffect.style.opacity = 0;
+            boomEffect.classList.remove('breakdown-flash');
+            diodeVisual.classList.remove('thermal-heat');
+            diodeVisual.style.stroke = "#22c55e"; 
+            statusOverlay.classList.add('hidden');
+            
+            // Reset Annotations
+            showClampLabel = false;
+            showDamageLabel = false;
+            breakdownCoord = {x: 0, y: 0};
+
+            // Reset Switch
+            clampSwitch.setAttribute('x2', 5);
+            clampSwitch.setAttribute('y2', 15);
+            
+            // Pre-calculate data
+            const totalTime = 5;
+            const step = 0.05;
+            const points = [];
+            
+            let breakdownOccurred = false;
+
+            for(let t = 0; t <= totalTime; t += step) {
+                let v = 0;
+                
+                if (t < p.riseTime) {
+                    v = (t / p.riseTime) * 30; 
+                } else {
+                    v = 30;
+                }
+
+                const clampActive = t >= PROTECTION_DELAY;
+                
+                if (clampActive) {
+                    v = 5 + (v - 5) * Math.exp(-(t - PROTECTION_DELAY)*5); 
+                }
+
+                const isBreakingNow = !breakdownOccurred && v > CRITICAL_VOLTAGE;
+                if (v > CRITICAL_VOLTAGE) breakdownOccurred = true;
+                
+                points.push({
+                    t: t,
+                    v: v,
+                    clampActive: clampActive,
+                    breakingNow: isBreakingNow,
+                    breakdown: breakdownOccurred && v > CRITICAL_VOLTAGE 
+                });
+            }
+
+            // Clear Chart
+            raceChart.data.datasets[0].label = p.label;
+            raceChart.data.datasets[0].borderColor = p.color;
+            raceChart.data.datasets[0].data = [];
+            raceChart.data.datasets[1].data = [];
+            raceChart.data.datasets[1].hidden = false;
+            raceChart.update();
+
+            // Animation Loop
+            let frameIndex = 0;
+            const pointsPerFrame = 2; // Speed control
+
+            function animate() {
+                if(frameIndex >= points.length) {
+                    finishAnimation(breakdownOccurred);
+                    return;
+                }
+
+                for(let i=0; i<pointsPerFrame && frameIndex < points.length; i++) {
+                    const pt = points[frameIndex];
+                    
+                    raceChart.data.datasets[0].data.push({x: pt.t, y: pt.v});
+                    if (pt.t >= PROTECTION_DELAY) {
+                        raceChart.data.datasets[1].data.push({x: pt.t, y: 5});
+                    }
+
+                    // Trigger Visuals at specific times
+                    if (Math.abs(pt.t - PROTECTION_DELAY) < 0.05) {
+                         // Close Switch
+                        clampSwitch.setAttribute('x2', 0);
+                        clampSwitch.setAttribute('y2', 20);
+                        showClampLabel = true; // Enable canvas draw
+                    }
+
+                    if (pt.breakingNow && currentModel === 'CDM') {
+                        // Boom Visual immediately on breakdown
+                        boomEffect.style.opacity = 1;
+                        // Record coord for label
+                        breakdownCoord = {x: pt.t, y: pt.v};
+                        showDamageLabel = true; // Enable canvas draw
+                    }
+                    
+                    frameIndex++;
+                }
+                
+                raceChart.update('none'); // Efficient update
+                requestAnimationFrame(animate);
+            }
+
+            animate();
+        }
+
+        function finishAnimation(breakdown) {
+            isAnimating = false;
+            runBtn.disabled = false;
+            btnText.textContent = "執行放電模擬 (Run Test)";
+
+            statusOverlay.classList.remove('hidden');
+
+            if (currentModel === 'HBM') {
+                diodeVisual.classList.add('thermal-heat');
+                statusText.textContent = "SAFE (Energy Dissipated)";
+                statusText.className = "text-orange-400 font-bold";
+                statusOverlay.className = "absolute top-4 right-4 bg-slate-900/90 px-3 py-1 rounded text-xs font-mono border border-orange-500";
+            } else if (breakdown) {
+                boomEffect.classList.add('breakdown-flash');
+                statusText.textContent = "FAIL (Oxide Broken)";
+                statusText.className = "text-red-400 font-bold";
+                statusOverlay.className = "absolute top-4 right-4 bg-red-900/90 px-3 py-1 rounded text-xs font-mono border border-red-500 animate-pulse";
+            } else {
+                statusText.textContent = "SAFE";
+                statusText.className = "text-green-400 font-bold";
+            }
+        }
+
+        // Init
+        selectModel('HBM');
+    </script>
+</body>
+</html>
